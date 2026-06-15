@@ -60,6 +60,18 @@
       <button id="testClipBtn">测试远裁剪</button>
       <button id="resetCamBtn">重置相机</button>
     </div>
+    <div class="controls">
+      <button id="toggleShadow">阴影映射: 关</button>
+      <label style="display:flex;align-items:center;gap:4px;">
+        Shadow Map 分辨率:
+        <select id="shadowRes">
+          <option value="256">256</option>
+          <option value="512" selected>512</option>
+          <option value="1024">1024</option>
+        </select>
+      </label>
+      <button id="toggleNormalMap">法线贴图: 关</button>
+    </div>
     <canvas id="canvas" width="800" height="600"></canvas>
     <script type="module" src="/src/main.ts"></script>
   </body>

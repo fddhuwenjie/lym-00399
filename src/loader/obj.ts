@@ -128,6 +128,7 @@ export async function parseOBJ(source: string, baseUrl: string = ''): Promise<Me
       position: [...pos] as Vec3,
       normal: [...normal] as Vec3,
       uv: [...uv] as UV,
+      tangent: [1, 0, 0],
     });
     vertexCache.set(key, idx);
     return idx;
@@ -139,6 +140,43 @@ export async function parseOBJ(source: string, baseUrl: string = ''): Promise<Me
     const i2 = getVertex(face.vIndices[2], face.tIndices[2], face.nIndices[2]);
     indices.push(i0, i1, i2);
     faceMaterials.push(face.material);
+
+    const v0 = vertices[i0], v1 = vertices[i1], v2 = vertices[i2];
+    const dx1 = v1.position[0] - v0.position[0];
+    const dy1 = v1.position[1] - v0.position[1];
+    const dz1 = v1.position[2] - v0.position[2];
+    const dx2 = v2.position[0] - v0.position[0];
+    const dy2 = v2.position[1] - v0.position[1];
+    const dz2 = v2.position[2] - v0.position[2];
+
+    const du1 = v1.uv[0] - v0.uv[0];
+    const dv1 = v1.uv[1] - v0.uv[1];
+    const du2 = v2.uv[0] - v0.uv[0];
+    const dv2 = v2.uv[1] - v0.uv[1];
+
+    const det = du1 * dv2 - dv1 * du2;
+    if (Math.abs(det) > 1e-8) {
+      const invDet = 1 / det;
+      const tx = (dx1 * dv2 - dx2 * dv1) * invDet;
+      const ty = (dy1 * dv2 - dy2 * dv1) * invDet;
+      const tz = (dz1 * dv2 - dz2 * dv1) * invDet;
+      const tLen = Math.sqrt(tx * tx + ty * ty + tz * tz);
+      if (tLen > 0) {
+        const invLen = 1 / tLen;
+        v0.tangent[0] += tx * invLen; v0.tangent[1] += ty * invLen; v0.tangent[2] += tz * invLen;
+        v1.tangent[0] += tx * invLen; v1.tangent[1] += ty * invLen; v1.tangent[2] += tz * invLen;
+        v2.tangent[0] += tx * invLen; v2.tangent[1] += ty * invLen; v2.tangent[2] += tz * invLen;
+      }
+    }
+  }
+
+  for (const v of vertices) {
+    const tLen = Math.sqrt(v.tangent[0] * v.tangent[0] + v.tangent[1] * v.tangent[1] + v.tangent[2] * v.tangent[2]);
+    if (tLen > 0) {
+      v.tangent[0] /= tLen;
+      v.tangent[1] /= tLen;
+      v.tangent[2] /= tLen;
+    }
   }
 
   return { vertices, indices, materials, faceMaterials };

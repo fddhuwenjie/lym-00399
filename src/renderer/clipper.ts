@@ -67,6 +67,19 @@ function intersect(
     out.normal[2] *= inv;
   }
 
+  vec3.lerp(out.tangent, a.tangent, b.tangent, t);
+  const tLen = Math.sqrt(
+    out.tangent[0] * out.tangent[0] +
+    out.tangent[1] * out.tangent[1] +
+    out.tangent[2] * out.tangent[2]
+  );
+  if (tLen > 0) {
+    const inv = 1 / tLen;
+    out.tangent[0] *= inv;
+    out.tangent[1] *= inv;
+    out.tangent[2] *= inv;
+  }
+
   out.uv[0] = a.uv[0] + (b.uv[0] - a.uv[0]) * t;
   out.uv[1] = a.uv[1] + (b.uv[1] - a.uv[1]) * t;
 
@@ -128,6 +141,7 @@ export function createClipVertex(): ClipVertex {
     position: [0, 0, 0, 0],
     worldPos: [0, 0, 0],
     normal: [0, 0, 0],
+    tangent: [0, 0, 0],
     uv: [0, 0],
     material: null as any,
   };

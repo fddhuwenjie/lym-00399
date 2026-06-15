@@ -1,6 +1,6 @@
 import { Renderer } from './renderer';
 import { mat4 } from './math';
-import { createSphere, createCheckerTexture, createPlane, createCube } from './utils/geometry';
+import { createSphere, createCheckerTexture, createPlane, createCube, createNormalMap } from './utils/geometry';
 import type { Camera, Light, Mesh } from './types';
 import { loadOBJ } from './loader';
 
@@ -49,12 +49,16 @@ async function main() {
   const checkerTex = createCheckerTexture(256, 32, [1, 0.8, 0.6], [0.6, 0.4, 0.3]);
   renderer.addTexture('checker', checkerTex);
 
+  const normalMapTex = createNormalMap(256, 32);
+  renderer.addTexture('normalMap', normalMapTex);
+
   const sphere = createSphere(1, 32, 16);
   const sphereMat = sphere.materials.get('default');
   if (sphereMat) {
     sphereMat.Kd = [0.9, 0.6, 0.3];
     sphereMat.Ks = [1, 1, 1];
     sphereMat.Ns = 64;
+    sphereMat.mapNorm = 'normalMap';
   }
 
   const floor = createPlane(10, 10);
@@ -63,6 +67,7 @@ async function main() {
     floorMat.Kd = [0.7, 0.7, 0.7];
     floorMat.mapKd = 'checker';
     floorMat.Ns = 8;
+    floorMat.mapNorm = 'normalMap';
   }
 
   const cube = createCube(1.5);
@@ -71,6 +76,7 @@ async function main() {
     cubeMat.Kd = [0.3, 0.6, 0.9];
     cubeMat.Ks = [0.8, 0.8, 0.8];
     cubeMat.Ns = 48;
+    cubeMat.mapNorm = 'normalMap';
   }
 
   const zTestPlane1 = createPlane(2.5, 2.5);
@@ -97,6 +103,8 @@ async function main() {
   let animate = true;
   let zTestEnabled = true;
   let cullFaceEnabled = true;
+  let shadowEnabled = false;
+  let normalMapEnabled = false;
   let lastTime = performance.now();
   let frameCount = 0;
   let fpsTime = 0;
@@ -131,6 +139,17 @@ async function main() {
     renderer.clear(0.1, 0.1, 0.15);
     renderer.setZTest(zTestEnabled);
     renderer.setCullFace(cullFaceEnabled);
+
+    if (shadowEnabled && !zTestMode) {
+      renderer.beginShadowPass();
+      if (useFloor) {
+        renderer.setModelMatrix(floorModelMat);
+        renderer.drawMesh(floor);
+      }
+      renderer.setModelMatrix(modelMat);
+      renderer.drawMesh(currentMesh);
+      renderer.endShadowPass();
+    }
 
     if (zTestMode) {
       renderer.setModelMatrix(zTestMat1Model);
@@ -229,6 +248,27 @@ async function main() {
   resetCamBtn.addEventListener('click', () => {
     renderer.setCamera(camera);
     console.log('相机已重置');
+  });
+
+  const toggleShadowBtn = document.getElementById('toggleShadow')!;
+  toggleShadowBtn.addEventListener('click', () => {
+    shadowEnabled = !shadowEnabled;
+    renderer.setShadowEnabled(shadowEnabled);
+    toggleShadowBtn.textContent = shadowEnabled ? '阴影映射: 开' : '阴影映射: 关';
+  });
+
+  const shadowResSelect = document.getElementById('shadowRes') as HTMLSelectElement;
+  shadowResSelect.addEventListener('change', () => {
+    const res = parseInt(shadowResSelect.value, 10);
+    renderer.setShadowMapResolution(res);
+    console.log('Shadow Map 分辨率:', res);
+  });
+
+  const toggleNormalMapBtn = document.getElementById('toggleNormalMap')!;
+  toggleNormalMapBtn.addEventListener('click', () => {
+    normalMapEnabled = !normalMapEnabled;
+    renderer.setNormalMapEnabled(normalMapEnabled);
+    toggleNormalMapBtn.textContent = normalMapEnabled ? '法线贴图: 开' : '法线贴图: 关';
   });
 
   (window as any).renderer = renderer;

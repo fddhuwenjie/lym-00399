@@ -8,6 +8,7 @@ export interface Vertex {
   position: Vec3;
   normal: Vec3;
   uv: UV;
+  tangent: Vec3;
 }
 
 export interface Face {
@@ -23,6 +24,7 @@ export interface Material {
   Ns: number;
   d: number;
   mapKd?: string;
+  mapNorm?: string;
 }
 
 export interface Mesh {

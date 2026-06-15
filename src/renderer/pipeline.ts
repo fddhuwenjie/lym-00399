@@ -5,6 +5,7 @@ export interface ClipVertex {
   position: Vec4;
   worldPos: Vec3;
   normal: Vec3;
+  tangent: Vec3;
   uv: UV;
   material: Material;
 }
@@ -48,6 +49,19 @@ export function transformVertex(
     normal[0] *= inv;
     normal[1] *= inv;
     normal[2] *= inv;
+  }
+
+  const tangent = out.tangent;
+  tangent[0] = vertex.tangent[0];
+  tangent[1] = vertex.tangent[1];
+  tangent[2] = vertex.tangent[2];
+  mat4.transformVec3(tangent, tangent, normalMatrix);
+  const tLen = Math.sqrt(tangent[0] * tangent[0] + tangent[1] * tangent[1] + tangent[2] * tangent[2]);
+  if (tLen > 0) {
+    const inv = 1 / tLen;
+    tangent[0] *= inv;
+    tangent[1] *= inv;
+    tangent[2] *= inv;
   }
 
   out.uv[0] = vertex.uv[0];

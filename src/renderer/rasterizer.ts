@@ -14,6 +14,9 @@ export type FragmentShader = (
   normalX: number,
   normalY: number,
   normalZ: number,
+  tangentX: number,
+  tangentY: number,
+  tangentZ: number,
   uvU: number,
   uvV: number,
   material: any,
@@ -84,6 +87,16 @@ export function drawTriangle(
   const nx2 = v2.normal[0] * w2Recip;
   const ny2 = v2.normal[1] * w2Recip;
   const nz2 = v2.normal[2] * w2Recip;
+
+  const tx0 = v0.tangent[0] * w0Recip;
+  const ty0 = v0.tangent[1] * w0Recip;
+  const tz0 = v0.tangent[2] * w0Recip;
+  const tx1 = v1.tangent[0] * w1Recip;
+  const ty1 = v1.tangent[1] * w1Recip;
+  const tz1 = v1.tangent[2] * w1Recip;
+  const tx2 = v2.tangent[0] * w2Recip;
+  const ty2 = v2.tangent[1] * w2Recip;
+  const tz2 = v2.tangent[2] * w2Recip;
 
   const u0 = v0.uv[0] * w0Recip;
   const v0uv = v0.uv[1] * w0Recip;
@@ -180,10 +193,21 @@ export function drawTriangle(
             npz *= invN;
           }
 
+          let tpx = (w0 * tx0 + w1 * tx1 + w2 * tx2) * invWSum;
+          let tpy = (w0 * ty0 + w1 * ty1 + w2 * ty2) * invWSum;
+          let tpz = (w0 * tz0 + w1 * tz1 + w2 * tz2) * invWSum;
+          const tLen = Math.sqrt(tpx * tpx + tpy * tpy + tpz * tpz);
+          if (tLen > 0) {
+            const invT = 1 / tLen;
+            tpx *= invT;
+            tpy *= invT;
+            tpz *= invT;
+          }
+
           const uvU = (w0 * u0 + w1 * u1 + w2 * u2) * invWSum;
           const uvV = (w0 * v0uv + w1 * v1uv + w2 * v2uv) * invWSum;
 
-          fragmentShader(wpx, wpy, wpz, npx, npy, npz, uvU, uvV, material, fragOut);
+          fragmentShader(wpx, wpy, wpz, npx, npy, npz, tpx, tpy, tpz, uvU, uvV, material, fragOut);
 
           const fbIdx = zIdx * 4;
           framebuffer[fbIdx] = Math.max(0, Math.min(255, Math.floor(fragOut.r * 255)));

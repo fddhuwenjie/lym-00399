@@ -1,7 +1,7 @@
 import type { Mesh, Camera, Light, Texture } from '../types';
 import { mat4 } from '../math';
 import { createRasterizerState, clearBuffers, drawTriangle, type RasterizerState } from './rasterizer';
-import { createPhongState, createPhongFragmentShader, type PhongShaderState } from './phong';
+import { createPhongState, createPhongFragmentShader, createShadowFragmentShader, type PhongShaderState } from './phong';
 import { type ClipVertex, transformVertex, perspectiveDivide, viewportTransform } from './pipeline';
 import { sutherlandHodgmanClip, createClipVertexPool } from './clipper';
 
@@ -9,17 +9,25 @@ export class Renderer {
   width: number;
   height: number;
   private rasterState: RasterizerState;
+  private shadowRasterState: RasterizerState | null = null;
   private phongState: PhongShaderState;
   private modelMatrix: Float32Array;
   private viewMatrix: Float32Array;
   private projMatrix: Float32Array;
   private normalMatrix: Float32Array;
+  private savedViewMatrix: Float32Array;
+  private savedProjMatrix: Float32Array;
+  private lightViewMatrix: Float32Array;
+  private lightProjMatrix: Float32Array;
   private imageData: ImageData;
   private context: CanvasRenderingContext2D | null = null;
   private clipPool: ClipVertex[];
   private clipTempPool: ClipVertex[];
   private clipInput: ClipVertex[];
   private clipOutput: ClipVertex[];
+  private inShadowPass = false;
+  private shadowMapRes = 512;
+  private shadowEnabled = false;
 
   constructor(width: number, height: number) {
     this.width = width;
@@ -33,6 +41,10 @@ export class Renderer {
     this.viewMatrix = mat4.create();
     this.projMatrix = mat4.create();
     this.normalMatrix = mat4.create();
+    this.savedViewMatrix = mat4.create();
+    this.savedProjMatrix = mat4.create();
+    this.lightViewMatrix = mat4.create();
+    this.lightProjMatrix = mat4.create();
 
     const canvas = document.createElement('canvas');
     canvas.width = width;
@@ -102,11 +114,90 @@ export class Renderer {
     mat4.normalMatrix(this.normalMatrix, this.modelMatrix);
   }
 
+  setShadowEnabled(enabled: boolean): void {
+    this.shadowEnabled = enabled;
+    this.phongState.shadowEnabled = enabled;
+  }
+
+  setShadowMapResolution(res: number): void {
+    this.shadowMapRes = res;
+    this.shadowRasterState = null;
+  }
+
+  setNormalMapEnabled(enabled: boolean): void {
+    this.phongState.normalMapEnabled = enabled;
+  }
+
+  beginShadowPass(): void {
+    if (!this.shadowEnabled) return;
+
+    this.inShadowPass = true;
+
+    mat4.copy(this.savedViewMatrix, this.viewMatrix);
+    mat4.copy(this.savedProjMatrix, this.projMatrix);
+
+    const dirLight = this.phongState.lights.find(l => l.type === 'directional');
+    if (!dirLight) {
+      this.inShadowPass = false;
+      return;
+    }
+
+    const dirLen = Math.sqrt(
+      dirLight.direction[0] * dirLight.direction[0] +
+      dirLight.direction[1] * dirLight.direction[1] +
+      dirLight.direction[2] * dirLight.direction[2]
+    );
+    const invDirLen = dirLen > 0 ? 1 / dirLen : 0;
+    const ndx = dirLight.direction[0] * invDirLen;
+    const ndy = dirLight.direction[1] * invDirLen;
+    const ndz = dirLight.direction[2] * invDirLen;
+
+    const lightDist = 8;
+    const eyeX = ndx * lightDist;
+    const eyeY = ndy * lightDist;
+    const eyeZ = ndz * lightDist;
+
+    mat4.lookAt(this.lightViewMatrix, [eyeX, eyeY, eyeZ], [0, 0, 0], [0, 1, 0]);
+    mat4.ortho(this.lightProjMatrix, -6, 6, -6, 6, 0.1, 30);
+
+    mat4.copy(this.viewMatrix, this.lightViewMatrix);
+    mat4.copy(this.projMatrix, this.lightProjMatrix);
+
+    const lightVP = this.phongState.lightVP;
+    mat4.multiply(lightVP, this.lightProjMatrix, this.lightViewMatrix);
+
+    if (!this.shadowRasterState || this.shadowRasterState.width !== this.shadowMapRes) {
+      const shadowShader = createShadowFragmentShader();
+      this.shadowRasterState = createRasterizerState(this.shadowMapRes, this.shadowMapRes, shadowShader);
+    }
+
+    clearBuffers(this.shadowRasterState, 0, 0, 0);
+  }
+
+  endShadowPass(): void {
+    if (!this.inShadowPass) return;
+
+    if (this.shadowRasterState) {
+      this.phongState.shadowMap = new Float32Array(this.shadowRasterState.zbuffer);
+      this.phongState.shadowMapWidth = this.shadowMapRes;
+      this.phongState.shadowMapHeight = this.shadowMapRes;
+    }
+
+    mat4.copy(this.viewMatrix, this.savedViewMatrix);
+    mat4.copy(this.projMatrix, this.savedProjMatrix);
+
+    this.inShadowPass = false;
+  }
+
   clear(r = 0, g = 0, b = 0): void {
     clearBuffers(this.rasterState, r, g, b);
   }
 
   drawMesh(mesh: Mesh): void {
+    const targetState = this.inShadowPass && this.shadowRasterState
+      ? this.shadowRasterState
+      : this.rasterState;
+
     const { vertices, indices, materials, faceMaterials } = mesh;
 
     const pool = this.clipPool;
@@ -118,6 +209,7 @@ export class Renderer {
           position: [0, 0, 0, 0],
           worldPos: [0, 0, 0],
           normal: [0, 0, 0],
+          tangent: [0, 0, 0],
           uv: [0, 0],
           material: null as any,
         });
@@ -159,13 +251,16 @@ export class Renderer {
         continue;
       }
 
+      const targetWidth = targetState.width;
+      const targetHeight = targetState.height;
+
       for (const v of clipped) {
         perspectiveDivide(v);
-        viewportTransform(0, 0, this.width, this.height, v);
+        viewportTransform(0, 0, targetWidth, targetHeight, v);
       }
 
       for (let i = 1; i < clipped.length - 1; i++) {
-        drawTriangle(this.rasterState, clipped[0], clipped[i], clipped[i + 1]);
+        drawTriangle(targetState, clipped[0], clipped[i], clipped[i + 1]);
       }
 
       poolIdx = 0;
